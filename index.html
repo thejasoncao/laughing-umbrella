@@ -180,7 +180,7 @@ const delSession=sid=>new Promise(r=>{if(!db)return r();const t=db.transaction([
 /* ---------- state ---------- */
 let S=null;          // current session {id,title,start,segs:[],dur,mime}
 let running=false,paused=false,elapsed=0,lastTick=0,timer=null;
-let stream=null,rec=null,recog=null,wake=null,actx=null,analyser=null,raf=null,partial='';
+let stream=null,rec=null,recog=null,wake=null,actx=null,analyser=null,raf=null,partial='',segStart=null;
 
 const now=()=>elapsed+(running&&!paused?(performance.now()-lastTick)/1000:0);
 
@@ -209,8 +209,8 @@ function startRecog(){
     let inter='';
     for(let i=e.resultIndex;i<e.results.length;i++){
       const r=e.results[i],t=r[0].transcript.trim();
-      if(r.isFinal){ if(t){S.segs.push({t:Math.max(0,now()-3),text:t});saveMeta()} }
-      else inter+=t+' ';
+      if(r.isFinal){ if(t){S.segs.push({t:Math.max(0,segStart!=null?segStart:now()-2),text:t});saveMeta()} segStart=null }
+      else{ if(segStart==null)segStart=Math.max(0,now()-1); inter+=t+' ' }
     }
     partial=inter.trim();render();
   };
@@ -218,7 +218,7 @@ function startRecog(){
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){warn('Speech recognition was blocked. Allow microphone/speech access (on iPhone, Siri & Dictation must be on). Audio recording continues if enabled.');recog=null}
     else if(e.error==='audio-capture'){warn('Your phone won’t share the mic between recording and live transcription. Pick “Record audio only” or “Transcribe only”.');recog=null}
   };
-  recog.onend=()=>{ partial='';if(recog&&running&&!paused){try{recog.start()}catch(_){setTimeout(()=>{try{recog&&recog.start()}catch(_){}},400)}} };
+  recog.onend=()=>{ partial='';segStart=null;if(recog&&running&&!paused){try{recog.start()}catch(_){setTimeout(()=>{try{recog&&recog.start()}catch(_){}},400)}} };
   try{recog.start()}catch(_){}
 }
 function stopRecog(){ if(recog){const r=recog;recog=null;try{r.stop()}catch(_){}} partial='' }
