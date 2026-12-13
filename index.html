@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14213d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Lecture recorder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#151515,#eeeeea);--mute:light-dark(#62625e,#a3a39e);--panel:light-dark(#f1f1ee,#1e1e1d);--line:light-dark(#d8d8d4,#333331);--hero:#14213d;--acc:#ffd400;--rec:#e63946}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip;padding-bottom:env(safe-area-inset-bottom)}
+button,select,input{font:inherit;font-size:16px}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 14px;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,[contenteditable]:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+.wrap{max-width:860px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--hero);color:#fff;padding:calc(18px + env(safe-area-inset-top)) 0 22px}
+header .top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{font-size:20px;font-weight:500;margin:0;letter-spacing:0}
+#title{background:transparent;border:0;border-bottom:1px solid #ffffff44;color:#fff;width:100%;margin:14px 0 6px;padding:6px 0;font-size:22px;font-weight:700}
+#title::placeholder{color:#ffffff88}
+.clock{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+#time{font-size:clamp(52px,14vw,88px);font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+#status{font-size:15px;color:#ffffffcc;display:flex;align-items:center;gap:8px}
+#dot{width:12px;height:12px;border-radius:50%;background:#ffffff55;flex:none}
+#dot.on{background:var(--rec);animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.35}}
+canvas#lvl{width:100%;height:46px;display:block;margin:10px 0 14px}
+.ctrl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:10px}
+.ctrl button{min-height:56px;font-weight:700;border:0}
+#go{background:var(--acc);color:#14213d;font-size:18px}
+#go.stop{background:var(--rec);color:#fff}
+#pause,#mark{background:#ffffff1f;color:#fff}
+.opts{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.opts select{min-height:44px;border-radius:10px;border:0;background:#ffffff1f;color:#fff;padding:0 10px;flex:1 1 150px}
+.opts option{color:#151515}
+label.auto{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-size:15px;color:#ffffffdd;cursor:pointer}
+label.auto input{width:20px;height:20px;accent-color:#ffd400}
+#warn{margin:12px 0 0;font-size:14px;background:#ffffff14;border-left:3px solid var(--acc);padding:8px 12px;display:none}
+</style>
+<header>
+ <div class="wrap">
+  <div class="top"><h1>Lecture recorder</h1><span id="wl" style="font-size:13px;color:#ffffffaa"></span></div>
+  <input id="title" placeholder="Lecture title (e.g. PT9111 — Week 12)" aria-label="Lecture title">
+  <div class="clock"><span id="time">00:00:00</span><span id="status"><span id="dot"></span><span id="stxt">Ready</span></span></div>
+  <canvas id="lvl" aria-hidden="true"></canvas>
+  <div class="ctrl">
+   <button id="go">Start</button>
+   <button id="pause" disabled>Pause</button>
+   <button id="mark" disabled>★ Mark</button>
+  </div>
+  <div class="opts">
+   <select id="mode" aria-label="Mode">
+    <option value="both">Record + transcribe</option>
+    <option value="rec">Record audio only</option>
+    <option value="txt">Transcribe only</option>
+   </select>
+   <select id="lang" aria-label="Transcription language">
+    <option value="en-CA">English (Canada)</option>
+    <option value="en-US">English (US)</option>
+    <option value="en-GB">English (UK)</option>
+    <option value="zh-HK">Cantonese (HK)</option>
+    <option value="zh-CN">Mandarin (CN)</option>
+   </select>
+  </div>
+  <label class="auto"><input type="checkbox" id="auto" checked> Transcribe with Whisper automatically when I stop</label>
+  <p id="warn"></p>
+ </div>
+</header>
+
+<style>
+main section{padding:22px 0}
+h2{font-size:18px;margin:0 0 10px;font-weight:700}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px}
+.bar .btns{display:flex;gap:8px;flex-wrap:wrap}
+#meta{font-size:14px;color:var(--mute)}
+#tx{min-height:240px;max-height:60vh;overflow-y:auto;background:var(--panel);border-radius:12px;padding:14px 16px;font-size:17px;line-height:1.6}
+#tx .seg{margin:0 0 8px}
+#tx .t{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;margin-right:8px;user-select:none}
+#tx .mk{display:block;margin:10px 0;padding:6px 10px;border-radius:8px;background:var(--acc);color:#14213d;font-weight:700;font-size:15px}
+#tx .live{color:var(--mute)}
+#tx:empty::before{content:"Your transcript appears here as you speak. You can edit it after stopping.";color:var(--mute)}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+</style>
+<style>
+#imp{background:var(--panel);border-radius:14px;padding:16px;margin-top:22px}
+#imp .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#imp select{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 10px;flex:1 1 200px}
+#pick{position:relative;background:#14213d;color:#fff;border:0;font-weight:700;display:inline-flex;align-items:center;flex:1 1 160px;justify-content:center}
+#imp p{margin:8px 0 0;font-size:14px;color:var(--mute)}
+#prog{display:none;margin-top:12px}
+#prog .track{height:10px;background:var(--line);border-radius:6px;overflow:hidden}
+#prog .fill{height:100%;width:0;background:var(--acc);transition:width .3s}
+#prog .lbl{display:flex;justify-content:space-between;gap:10px;font-size:14px;margin-top:6px;flex-wrap:wrap}
+</style>
+<main class="wrap">
+ <section id="imp" aria-label="Transcribe an audio file">
+  <h2>Transcribe an audio file</h2>
+  <div class="row">
+   <label id="pick" class="btnlike" style="min-height:44px;border-radius:10px;cursor:pointer;padding:0 14px">Choose audio file<input id="file" type="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.webm,.ogg,.aac,.flac,.mp4" style="position:absolute;width:1px;height:1px;opacity:0"></label>
+   <select id="model" aria-label="Transcription model">
+    <option value="onnx-community/whisper-base.en">Balanced — English (75 MB)</option>
+    <option value="onnx-community/whisper-tiny.en">Fast — English (40 MB)</option>
+    <option value="onnx-community/whisper-small.en">Most accurate — English (250 MB, laptop)</option>
+    <option value="onnx-community/whisper-base">Multilingual — incl. Mandarin (75 MB)</option>
+   </select>
+  </div>
+  <p>Runs privately on this device with Whisper — nothing is uploaded. The model downloads once, then works offline. Phones handle short files best; for a full lecture, a laptop is much faster.</p>
+  <div id="prog" role="status">
+   <div class="track"><div class="fill" id="fill"></div></div>
+   <div class="lbl"><span id="plbl">Starting…</span><button id="cancel" style="min-height:36px">Cancel</button></div>
+  </div>
+ </section>
+ <section>
+  <div class="bar"><h2>Transcript</h2><span id="meta">0 words</span></div>
+  <div id="tx" aria-live="polite"></div>
+  <div class="bar" style="margin-top:10px">
+   <div class="btns">
+    <button id="cpy">Copy for Claude</button>
+    <button id="cpyRaw">Copy text</button>
+    <button id="dlTxt">Save .txt</button>
+    <button id="dlAud" disabled>Save audio</button>
+    <button id="whis" disabled>Re-transcribe audio (Whisper)</button>
+   </div>
+  </div>
+  <audio id="player" controls style="width:100%;margin-top:10px;display:none"></audio>
+ </section>
+
+<style>
+#list{display:grid;gap:8px}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--panel);border-radius:12px;padding:10px 12px}
+.it b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.it small{color:var(--mute)}
+.it .btns{display:flex;gap:6px}
+.it button{min-height:40px;padding:0 10px;font-size:15px}
+#list:empty::before{content:"No saved lectures yet. Everything is stored on this device only.";color:var(--mute)}
+details{margin-top:6px;color:var(--mute);font-size:15px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+</style>
+ <section>
+  <h2>Saved on this device</h2>
+  <div id="list"></div>
+  <details>
+   <summary>Tips for lectures</summary>
+   <p>Keep this tab in front with the phone plugged in — the screen is held awake while recording. Audio is saved to the device every few seconds, so a crash or a closed tab keeps what was recorded. Live transcription uses your browser's speech service (Google on Android/Chrome, Apple on iPhone) and works best close to the speaker. If transcription stops on your phone while recording, switch to "Record audio only" and transcribe later.</p>
+  </details>
+ </section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const fmt=s=>{s=Math.max(0,Math.floor(s));return[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('show'),2200)};
+const warn=m=>{const w=$('warn');w.textContent=m||'';w.style.display=m?'block':'none'};
+
+/* ---------- IndexedDB ---------- */
+let db=null;
+const idb=new Promise(res=>{try{const r=indexedDB.open('lecture-recorder',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('sessions',{keyPath:'id'});const c=d.createObjectStore('chunks',{autoIncrement:true});c.createIndex('sid','sid')};r.onsuccess=()=>{db=r.result;res(db)};r.onerror=()=>res(null)}catch(e){res(null)}});
+const tx=(store,mode)=>db.transaction(store,mode).objectStore(store);
+const put=(store,v)=>new Promise(r=>{if(!db)return r();const q=tx(store,'readwrite').put(v);q.onsuccess=q.onerror=()=>r()});
+const getAll=store=>new Promise(r=>{if(!db)return r([]);const q=tx(store,'readonly').getAll();q.onsuccess=()=>r(q.result||[]);q.onerror=()=>r([])});
+const chunksOf=sid=>new Promise(r=>{if(!db)return r([]);const q=tx('chunks','readonly').index('sid').getAll(sid);q.onsuccess=()=>r(q.result||[]);q.onerror=()=>r([])});
+const delSession=sid=>new Promise(r=>{if(!db)return r();const t=db.transaction(['sessions','chunks'],'readwrite');t.objectStore('sessions').delete(sid);const ix=t.objectStore('chunks').index('sid').openCursor(IDBKeyRange.only(sid));ix.onsuccess=e=>{const c=e.target.result;if(c){c.delete();c.continue()}};t.oncomplete=t.onerror=()=>r()});
+
+/* ---------- state ---------- */
+let S=null;          // current session {id,title,start,segs:[],dur,mime}
+let running=false,paused=false,elapsed=0,lastTick=0,timer=null;
+let stream=null,rec=null,recog=null,wake=null,actx=null,analyser=null,raf=null,partial='';
+
+const now=()=>elapsed+(running&&!paused?(performance.now()-lastTick)/1000:0);
+
+function newSession(){
+  return {id:'s'+Date.now(),title:$('title').value.trim()||('Lecture '+new Date().toLocaleDateString()),created:Date.now(),segs:[],dur:0,mime:'',hasAudio:false,lang:$('lang').value};
+}
+function saveMeta(){ if(S){S.dur=now();S.title=$('title').value.trim()||S.title;put('sessions',S)} }
+
+/* ---------- render transcript ---------- */
+function render(){
+  const segs=S?S.segs:[];
+  $('tx').innerHTML=segs.map((s,i)=>s.mark
+    ?`<span class="mk" data-i="${i}">★ ${fmt(s.t)} — marked</span>`
+    :`<p class="seg" data-i="${i}"><span class="t">${fmt(s.t)}</span><span class="w" contenteditable="${!running}">${esc(s.text)}</span></p>`).join('')+(partial?`<p class="seg live">${esc(partial)}</p>`:'');
+  const words=segs.reduce((n,s)=>n+(s.mark?0:s.text.split(/\s+/).filter(Boolean).length),0);
+  $('meta').textContent=`${words.toLocaleString()} words · ~${Math.round(words*1.35).toLocaleString()} tokens`;
+  const b=$('tx'); if(running) b.scrollTop=b.scrollHeight;
+}
+$('tx').addEventListener('input',e=>{const p=e.target.closest('.seg');if(!p||!S)return;const i=+p.dataset.i;S.segs[i].text=e.target.textContent;clearTimeout(render.h);render.h=setTimeout(saveMeta,600)});
+
+/* ---------- speech recognition ---------- */
+function startRecog(){
+  if(!SR){warn('Live transcription is not supported in this browser. Recording audio only — try Chrome (Android) or Safari (iPhone).');return}
+  recog=new SR();recog.lang=$('lang').value;recog.continuous=true;recog.interimResults=true;
+  recog.onresult=e=>{
+    let inter='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const r=e.results[i],t=r[0].transcript.trim();
+      if(r.isFinal){ if(t){S.segs.push({t:Math.max(0,now()-3),text:t});saveMeta()} }
+      else inter+=t+' ';
+    }
+    partial=inter.trim();render();
+  };
+  recog.onerror=e=>{
+    if(e.error==='not-allowed'||e.error==='service-not-allowed'){warn('Speech recognition was blocked. Allow microphone/speech access (on iPhone, Siri & Dictation must be on). Audio recording continues if enabled.');recog=null}
+    else if(e.error==='audio-capture'){warn('Your phone won’t share the mic between recording and live transcription. Pick “Record audio only” or “Transcribe only”.');recog=null}
+  };
+  recog.onend=()=>{ partial='';if(recog&&running&&!paused){try{recog.start()}catch(_){setTimeout(()=>{try{recog&&recog.start()}catch(_){}},400)}} };
+  try{recog.start()}catch(_){}
+}
+function stopRecog(){ if(recog){const r=recog;recog=null;try{r.stop()}catch(_){}} partial='' }
+
+/* ---------- audio recording ---------- */
+function pickMime(){
+  for(const m of['audio/webm;codecs=opus','audio/mp4;codecs=mp4a.40.2','audio/mp4','audio/webm','audio/ogg;codecs=opus'])
+    if(window.MediaRecorder&&MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(m))return m;
+  return '';
+}
+function startRec(){
+  if(!window.MediaRecorder){warn('Audio recording is not supported in this browser.');return}
+  const mime=pickMime();
+  try{rec=new MediaRecorder(stream,mime?{mimeType:mime,audioBitsPerSecond:32000}:{audioBitsPerSecond:32000})}catch(_){rec=new MediaRecorder(stream)}
+  S.mime=rec.mimeType||mime||'audio/webm';S.hasAudio=true;
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)put('chunks',{sid:S.id,blob:e.data})};
+  rec.start(5000);
+}
+
+/* ---------- level meter ---------- */
+function meter(){
+  try{actx=new (window.AudioContext||window.webkitAudioContext)();const src=actx.createMediaStreamSource(stream);analyser=actx.createAnalyser();analyser.fftSize=512;src.connect(analyser)}catch(_){return}
+  const c=$('lvl'),g=c.getContext('2d'),buf=new Uint8Array(analyser.fftSize),hist=[];
+  const draw=()=>{
+    const w=c.clientWidth,h=c.clientHeight,dpr=devicePixelRatio||1;
+    if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr}
+    analyser.getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));
+    hist.push(paused?0:m/128);const n=Math.floor(w/5);while(hist.length>n)hist.shift();
+    g.clearRect(0,0,c.width,c.height);g.fillStyle='#ffd400';
+    hist.forEach((v,i)=>{const bh=Math.max(2,v*h*dpr*1.6);g.fillRect(i*5*dpr,(h*dpr-bh)/2,3*dpr,Math.min(bh,h*dpr))});
+    raf=requestAnimationFrame(draw)};
+  draw();
+}
+
+/* ---------- wake lock ---------- */
+async function lockScreen(){
+  try{ if('wakeLock' in navigator){wake=await navigator.wakeLock.request('screen');$('wl').textContent='Screen kept awake'} else $('wl').textContent='Keep screen on manually' }catch(_){$('wl').textContent=''}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'&&running){lockScreen(); if(recog===null&&SR&&$('mode').value!=='rec'&&!paused&&!$('warn').textContent)startRecog()}
+  if(document.visibilityState==='hidden'&&running)saveMeta();
+});
+
+/* ---------- controls ---------- */
+function setUI(){
+  $('go').textContent=running?'Stop':'Start';$('go').classList.toggle('stop',running);
+  $('pause').disabled=!running;$('mark').disabled=!running;
+  $('pause').textContent=paused?'Resume':'Pause';
+  $('dot').classList.toggle('on',running&&!paused);
+  $('stxt').textContent=running?(paused?'Paused':({both:'Recording + transcribing',rec:'Recording',txt:'Transcribing'})[$('mode').value]):'Ready';
+  $('mode').disabled=$('lang').disabled=running;
+}
+async function start(){
+  warn('');partial='';
+  const mode=$('mode').value;
+  S=newSession();elapsed=0;
+  // Start recognition straight from the tap (iOS requires a user gesture)
+  if(mode==='txt'){ running=true;paused=false;lastTick=performance.now();startRecog() }
+  try{
+    if(mode!=='txt'){ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}}) }
+    else{ try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(_){stream=null} }
+  }catch(e){ warn('Microphone access was refused. Allow it in your browser settings and try again.');running=false;stopRecog();setUI();return }
+  running=true;paused=false;lastTick=performance.now();
+  if(mode!=='txt')startRec();
+  if(mode==='both')startRecog();
+  if(stream)meter();
+  await put('sessions',S);
+  lockScreen();
+  timer=setInterval(()=>{$('time').textContent=fmt(now())},250);
+  setInterval.h=setInterval(saveMeta,15000);
+  $('player').style.display='none';$('dlAud').disabled=true;
+  setUI();render();
+}
+async function stop(){
+  elapsed=now();running=false;paused=false;
+  stopRecog();
+  if(rec&&rec.state!=='inactive'){await new Promise(r=>{rec.addEventListener('stop',()=>setTimeout(r,150),{once:true});rec.stop()})}
+  rec=null;
+  if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;
+  if(actx){try{actx.close()}catch(_){}}actx=null;cancelAnimationFrame(raf);
+  clearInterval(timer);clearInterval(setInterval.h);
+  if(wake){try{wake.release()}catch(_){}wake=null;$('wl').textContent=''}
+  saveMeta();setUI();render();await loadAudio(S);listSessions();toast('Saved on this device');
+  if($('auto').checked&&audioBlob&&S.dur>2)whisper(audioBlob,S);
+}
+$('go').addEventListener('click',()=>running?stop():start());
+$('pause').addEventListener('click',()=>{
+  if(!running)return;
+  if(!paused){elapsed=now();paused=true;stopRecog();if(rec&&rec.state==='recording')rec.pause()}
+  else{paused=false;lastTick=performance.now();if(rec&&rec.state==='paused')rec.resume();if($('mode').value!=='rec')startRecog()}
+  setUI();render();
+});
+$('mark').addEventListener('click',()=>{if(!S)return;S.segs.push({t:now(),mark:true,text:''});saveMeta();render();toast('Marked at '+fmt(now()))});
+$('title').addEventListener('change',()=>{if(S){saveMeta();listSessions()}});
+
+/* ---------- export ---------- */
+function plain(withTimes=true){
+  if(!S)return'';
+  return S.segs.map(s=>s.mark?`\n★ [${fmt(s.t)}] MARKED AS IMPORTANT\n`:(withTimes?`[${fmt(s.t)}] `:'')+s.text).join('\n');
+}
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);toast('Copied')}
+  catch(_){const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();try{document.execCommand('copy');toast('Copied')}catch(e){toast('Copy failed')}t.remove()}
+}
+$('cpyRaw').addEventListener('click',()=>copy(plain()));
+$('cpy').addEventListener('click',()=>{
+  if(!S||!S.segs.length)return toast('Nothing to copy yet');
+  copy(`Below is an auto-generated transcript of my lecture "${S.title}" (${fmt(S.dur)} long). It may contain speech-recognition errors, especially with technical terms — infer the intended words. Lines marked ★ are moments I flagged as important.\n\nPlease turn it into structured study notes: key concepts, definitions, any clinical relevance, and a short list of likely exam questions.\n\n--- TRANSCRIPT ---\n${plain()}`);
+});
+function download(blob,name){
+  const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);
+}
+const safe=s=>(s||'lecture').replace(/[^\p{L}\p{N} ._-]+/gu,'').trim().slice(0,60)||'lecture';
+$('dlTxt').addEventListener('click',()=>{if(!S)return toast('Nothing to save yet');download(new Blob([`${S.title}\n${new Date(S.created).toLocaleString()} · ${fmt(S.dur)}\n\n${plain()}`],{type:'text/plain'}),safe(S.title)+'.txt')});
+let audioBlob=null;
+async function loadAudio(s){
+  audioBlob=null;$('player').style.display='none';$('dlAud').disabled=true;$('whis').disabled=true;
+  if(!s||!s.hasAudio)return;
+  const ch=await chunksOf(s.id);if(!ch.length)return;
+  audioBlob=new Blob(ch.map(c=>c.blob),{type:(s.mime||'audio/webm').split(';')[0]});
+  const p=$('player');if(p.src)URL.revokeObjectURL(p.src);p.src=URL.createObjectURL(audioBlob);p.style.display='block';$('dlAud').disabled=false;$('whis').disabled=busy;
+}
+$('dlAud').addEventListener('click',()=>{if(!audioBlob)return;const ext=/mp4/.test(audioBlob.type)?'m4a':/ogg/.test(audioBlob.type)?'ogg':'webm';download(audioBlob,safe(S.title)+'.'+ext)});
+
+/* ---------- saved sessions ---------- */
+async function listSessions(){
+  await idb;const all=(await getAll('sessions')).sort((a,b)=>b.created-a.created);
+  $('list').innerHTML=all.map(s=>`<div class="it"><div><b>${esc(s.title)}</b><small>${esc(new Date(s.created).toLocaleString([], {dateStyle:'medium',timeStyle:'short'}))} · ${fmt(s.dur)} · ${s.segs.filter(x=>!x.mark).length} lines${s.hasAudio?' · audio':''}</small></div><div class="btns"><button data-open="${esc(s.id)}">Open</button><button data-del="${esc(s.id)}" aria-label="Delete">Delete</button></div></div>`).join('');
+}
+let pendingDel=null;
+$('list').addEventListener('click',async e=>{
+  const o=e.target.closest('[data-open]'),d=e.target.closest('[data-del]');
+  if(running||busy)return toast(busy?'Wait for transcription to finish':'Stop recording first');
+  if(o){const all=await getAll('sessions');S=all.find(s=>s.id===o.dataset.open);if(!S)return;$('title').value=S.title;elapsed=S.dur;$('time').textContent=fmt(S.dur);render();loadAudio(S);scrollTo({top:0,behavior:'smooth'})}
+  if(d){ if(pendingDel!==d.dataset.del){pendingDel=d.dataset.del;d.textContent='Confirm';setTimeout(()=>{if(pendingDel===d.dataset.del){pendingDel=null;d.textContent='Delete'}},3000);return}
+    pendingDel=null;await delSession(d.dataset.del);if(S&&S.id===d.dataset.del){S=null;render();loadAudio(null)}listSessions();toast('Deleted')}
+});
+
+/* ---------- Whisper file transcription (runs in a worker) ---------- */
+let TF=null,asr=null,asrModel='',worker=null,cancelled=false,loadMap={},busy=false;
+async function loadASR(model,onLoad){
+  if(!TF){TF=await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js');
+    TF.env.allowLocalModels=false;
+    try{const w=TF.env.backends.onnx.wasm;w.proxy=false;if(!self.crossOriginIsolated)w.numThreads=1}catch(_){}
+    let cacheOK=location.origin!=='null'&&'caches' in self;
+    if(cacheOK){try{await caches.open('lr-test')}catch(_){cacheOK=false}}
+    if(!cacheOK){TF.env.useWasmCache=false;TF.env.useBrowserCache=false}}
+  if(asr&&asrModel===model)return asr.__device;
+  let gpu=false;try{gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter())}catch(_){}
+  const cb=p=>{if(p.status==='progress'&&p.total)onLoad(p.file,p.loaded,p.total)};
+  let device='wasm';
+  if(gpu){try{asr=await TF.pipeline('automatic-speech-recognition',model,{device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'},progress_callback:cb});device='webgpu'}catch(e){console.warn('WebGPU failed, using CPU',e);asr=null}}
+  if(!asr)asr=await TF.pipeline('automatic-speech-recognition',model,{device:'wasm',dtype:'q8',progress_callback:cb});
+  asr.__device=device;asrModel=model;return device;
+}
+function prog(pct,label){$('prog').style.display='block';$('fill').style.width=Math.max(0,Math.min(100,pct))+'%';$('plbl').textContent=label}
+async function decode16k(blob){
+  const buf=await blob.arrayBuffer();
+  let ab;
+  try{const C=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});ab=await C.decodeAudioData(buf);C.close&&C.close()}
+  catch(_){const C=new (window.AudioContext||window.webkitAudioContext)();const raw=await C.decodeAudioData(buf);C.close&&C.close();
+    const off=new OfflineAudioContext(1,Math.ceil(raw.duration*16000),16000);const s=off.createBufferSource();s.buffer=raw;s.connect(off.destination);s.start();ab=await off.startRendering()}
+  if(ab.numberOfChannels===1)return ab.getChannelData(0);
+  const out=new Float32Array(ab.length),k=ab.numberOfChannels;
+  for(let c=0;c<k;c++){const d=ab.getChannelData(c);for(let i=0;i<d.length;i++)out[i]+=d[i]/k}
+  return out;
+}
+const wLang=()=>{const m=$('model').value;if(/\.en$/.test(m))return null;return({'zh-HK':'chinese','zh-CN':'chinese'})[$('lang').value]||'english'};
+async function whisper(blob,target){
+  if(busy)return toast('Already transcribing');
+  if(running)return toast('Stop recording first');
+  busy=true;$('go').disabled=true;$('whis').disabled=true;$('file').disabled=true;loadMap={};
+  prog(2,'Reading audio…');
+  let audio;
+  try{audio=await decode16k(blob)}catch(e){busy=false;$('go').disabled=false;$('file').disabled=false;$('prog').style.display='none';warn('Couldn’t read that audio file. Try an .mp3, .m4a or .wav.');return}
+  const dur=audio.length/16000;
+  const keepMarks=target.segs.filter(s=>s.mark);
+  target.segs=keepMarks.slice();if(!target.dur)target.dur=dur;
+  S=target;elapsed=S.dur;$('time').textContent=fmt(S.dur);$('title').value=S.title;
+  await put('sessions',S);render();listSessions();
+  const t0=performance.now();
+  prog(4,'Loading speech model…');
+  cancelled=false;
+  cancelRun=()=>{cancelled=true};
+  try{
+    const dev=await loadASR($('model').value,(f,l,t)=>{loadMap[f]=[l,t];let L=0,T=0;for(const k in loadMap){L+=loadMap[k][0];T+=loadMap[k][1]}prog(4+6*L/T,`Downloading model (first time only) — ${(L/1e6).toFixed(0)} of ${(T/1e6).toFixed(0)} MB`)});
+    prog(10,`Transcribing on ${dev==='webgpu'?'GPU':'CPU'}…`);
+    const SRt=16000,W=30*SRt,n=Math.ceil(audio.length/W),lang=wLang();
+    for(let i=0;i<n&&!cancelled;i++){
+      const slice=audio.subarray(i*W,Math.min(audio.length,(i+1)*W));
+      if(slice.length<SRt*0.5)break;
+      const o={return_timestamps:true};if(lang){o.language=lang;o.task='transcribe'}
+      const r=await asr(slice,o);
+      const ch=(r.chunks&&r.chunks.length)?r.chunks:[{timestamp:[0,30],text:r.text}];
+      S.segs.push(...ch.map(c=>({t:i*30+((c.timestamp&&c.timestamp[0])||0),text:(c.text||'').trim()})).filter(x=>x.text&&!/^\[.*\]$|^\(.*\)$/.test(x.text)));
+      S.segs.sort((x,y)=>x.t-y.t);render();put('sessions',S);
+      const el=(performance.now()-t0)/1000,left=el/(i+1)*(n-i-1);
+      prog(10+90*(i+1)/n,`${fmt(Math.min(dur,(i+1)*30))} of ${fmt(dur)} transcribed · ~${Math.ceil(left/60)} min left`);
+      await new Promise(r=>setTimeout(r,0));
+    }
+  }catch(e){
+    console.error(e);
+    const msg=String(e&&e.message||e);
+    warn(/fetch|network|Failed to load|import/i.test(msg)
+      ?'Couldn’t download the speech engine. Check your internet connection, and that no ad-blocker or school/work network is blocking cdn.jsdelivr.net or huggingface.co. Details: '+msg
+      :'Transcription failed: '+msg);
+  }
+  cancelRun=null;busy=false;$('go').disabled=false;$('file').disabled=false;$('whis').disabled=!audioBlob;
+  setTimeout(()=>{$('prog').style.display='none'},1500);prog(100,'Done');
+  saveMeta();listSessions();toast('Transcript saved');
+}
+let cancelRun=null;
+$('cancel').addEventListener('click',()=>{if(cancelRun){cancelRun();toast('Cancelled — partial transcript kept')}});
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return;
+  warn('');
+  const s=newSession();s.title=f.name.replace(/\.[^.]+$/,'');s.created=f.lastModified||Date.now();s.mime=f.type||'audio/mpeg';s.hasAudio=true;s.imported=true;
+  await idb;await put('sessions',s);await put('chunks',{sid:s.id,blob:f});
+  S=s;await loadAudio(S);
+  whisper(f,s);
+});
+$('whis').addEventListener('click',()=>{if(audioBlob&&S)whisper(audioBlob,S)});
+
+/* ---------- init ---------- */
+try{const l=localStorage.getItem('lr-lang'),m=localStorage.getItem('lr-mode');if(l)$('lang').value=l;if(m)$('mode').value=m}catch(_){}
+$('lang').addEventListener('change',()=>{try{localStorage.setItem('lr-lang',$('lang').value)}catch(_){}});
+try{const a=localStorage.getItem('lr-auto');if(a!==null)$('auto').checked=a==='1'}catch(_){}
+$('auto').addEventListener('change',()=>{try{localStorage.setItem('lr-auto',$('auto').checked?'1':'0')}catch(_){}});
+$('mode').addEventListener('change',()=>{try{localStorage.setItem('lr-mode',$('mode').value)}catch(_){}});
+const LOCAL=location.protocol==='file:';
+if(LOCAL){
+  $('mode').value='rec';
+  for(const o of $('mode').options)if(o.value!=='rec'){o.disabled=true;o.textContent+=' (needs hosted page)'}
+  $('auto').checked=true;
+}
+if(!SR&&!LOCAL)warn('Live transcription isn’t available in this browser — audio recording still works. Use Chrome on Android or Safari on iPhone for live text.');
+if(!navigator.mediaDevices||!window.isSecureContext)warn('Open this page over https (or as a local file in Chrome) so the microphone can be used.');
+if(LOCAL)warn('Opened as a file, so your browser asks for the mic once per recording and live text is off. Whisper transcribes when you press Stop. Host the page online to get live text and remembered permission.');
+window.addEventListener('beforeunload',e=>{if(running){saveMeta();e.preventDefault();e.returnValue=''}});
+render();listSessions();setUI();
+}
+</script>
+</body>
+</html>
